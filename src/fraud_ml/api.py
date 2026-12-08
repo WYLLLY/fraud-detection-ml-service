@@ -111,7 +111,11 @@ def create_app(bundle_dir: Path | None = None) -> FastAPI:
         service = None
 
     app = FastAPI(
-        title="Experimental Synthetic Risk", lifespan=lifespan, docs_url=None, redoc_url=None
+        title="Experimental Synthetic Risk",
+        lifespan=lifespan,
+        docs_url=None,
+        redoc_url=None,
+        openapi_url=None,
     )
 
     app.add_middleware(ScoreAdmission)

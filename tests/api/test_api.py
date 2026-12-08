@@ -378,3 +378,9 @@ def test_score_and_health_accept_a_configured_asgi_root_path(trained_bundle: Pat
         assert client.get("/risk/health").status_code == 200
         response = client.post("/risk/score", json={"amount_minor": 1000, "currency": "EUR"})
         assert response.status_code == 200
+
+
+@pytest.mark.parametrize("route", ["/docs", "/redoc", "/openapi.json"])
+def test_local_runtime_does_not_serve_documentation(trained_bundle: Path, route: str) -> None:
+    with TestClient(api.create_app(trained_bundle)) as client:
+        assert client.get(route).status_code == 404

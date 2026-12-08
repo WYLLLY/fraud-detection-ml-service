@@ -76,7 +76,7 @@ uv run --frozen python scripts/smoke_api.py --bundle artifacts/m1/bundle
 docker compose down
 ```
 
-For this host's dedicated engine, prefix Compose commands with `DOCKER_CONTEXT=colima-fraud-ml`. The service publishes only loopback port 8002, runs UID 10001 with read-only root and model mount, drops capabilities and limits resources. Authentication is intentionally absent for this local-only MVP; broader network exposure requires a separate decision.
+For this host's dedicated engine, prefix Compose commands with `DOCKER_CONTEXT=colima-fraud-ml`. The service publishes only loopback port 8002, runs UID 10001 with read-only root and model mount, drops capabilities and limits resources. The local runtime does not expose a schema or interactive documentation. Authentication and TLS are intentionally absent in this loopback-only MVP. Its eight-request in-flight limit is not a request quota: before exposing the service, put it behind authenticated HTTPS with per-client request quotas, a global capacity budget and private health checks. Keep model directories operator-controlled and read-only; verify externally supplied artifacts using a trust root independent of the bundle, or use non-executable formats.
 
 See [M2 verification](docs/M2_VERIFICATION.md) and [independent review](reviews/M2-review.md). No training happens through HTTP or service startup.
 

@@ -21,6 +21,9 @@ from fraud_ml.payment_demo import NOTICE, PaymentRecord
 
 
 def main_probe() -> None:
+    output = Path(os.environ["M3_PROBE_OUTPUT"])
+    if output.exists():
+        raise FileExistsError("Choose a new path for the probe output")
     payment_id = os.environ["M3_PAYMENT_ID"]
     token = os.environ["PAYMENT_API_TOKEN"]
     payment_url = "http://127.0.0.1:18000"
@@ -117,7 +120,7 @@ def main_probe() -> None:
         "real_services": True,
         "provider": "local simulator",
         "real_money_spent": 0,
-        "source_revision": "d71deb1f79013a822e33a3ddcc6399ab1ffc84bf",
+        "service_revision": os.environ.get("M3_SERVICE_REVISION"),
         "observational_probe": "forwards real transport; no mocked response",
         "payment_state_before": record.state,
         "payment_state_after": record.state,
@@ -137,9 +140,8 @@ def main_probe() -> None:
         "cli_output": result,
         "correctness_claim": "No real-fraud or synthetic ground-truth label for this payment",
     }
-    Path("docs/evidence/M3-real-demo.json").write_text(
-        json.dumps(proof, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-    )
+    with output.open("x", encoding="utf-8") as file:
+        file.write(json.dumps(proof, indent=2, ensure_ascii=False, allow_nan=False) + "\n")
     print(
         json.dumps(
             {

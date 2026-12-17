@@ -34,7 +34,7 @@ The recorded ordinary CLI output is [M3-real-cli.json](evidence/M3-real-cli.json
 
 ## Verify the boundary
 
-The ordinary CLI was run first. A second read-only run used [the retained observation probe](evidence/M3-real-demo-probe.py), which forwards the original HTTP transport rather than substituting responses. For an authorized existing terminal fixture, the probe consumes `M3_PAYMENT_ID` and `PAYMENT_API_TOKEN` from the environment and writes a sanitized evidence report. Its 1,500-minor-unit EUR fixture assertions are specific to the recorded scenario.
+The ordinary CLI was run first. A second read-only run used [the retained observation probe](evidence/M3-real-demo-probe.py), which forwards the original HTTP transport rather than substituting responses. For an authorized existing terminal fixture, the probe consumes `M3_PAYMENT_ID` and `PAYMENT_API_TOKEN` from the environment and writes a sanitized evidence report to the new path supplied as `M3_PROBE_OUTPUT`. Existing files are refused. Set the optional `M3_SERVICE_REVISION` to the verified running service revision when available. Its 1,500-minor-unit EUR fixture assertions are specific to the recorded scenario.
 
 The probe compares complete returned payment/wallet responses before and after, plus the returned ledger-history page (limit 50, offset 0). Four history entries were observed; the report does not claim a global ledger audit. The observed CLI journal contains exactly Payment GET, ML health GET and ML score POST. No bearer value, payment body, wallet balance or training label is retained in the report.
 

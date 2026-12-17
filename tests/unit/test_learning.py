@@ -1,4 +1,5 @@
 import copy
+from typing import cast
 
 import numpy as np
 import pytest
@@ -88,3 +89,9 @@ def test_all_positive_average_precision_is_defined() -> None:
     result = metrics(np.array([1, 1], dtype=np.int64), np.array([0.2, 0.8]))
     assert result["ap"] == 1.0
     assert result["pr_auc_trapezoidal"] == 1.0
+
+
+def test_metrics_name_f1_when_no_positives_or_positive_predictions() -> None:
+    result = metrics(np.array([0, 0]), np.array([0.1, 0.2]))
+    assert result["f1"] is None
+    assert "f1" in cast(list[str], result["undefined"])

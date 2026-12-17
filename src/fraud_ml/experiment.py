@@ -2,6 +2,7 @@
 
 import csv
 import importlib.metadata
+import math
 import platform
 import shutil
 import warnings
@@ -261,10 +262,76 @@ def train_experiment(data_dir: Path, output: Path) -> None:
             raise ValueError("Selected bundle parity failed")
 
 
+def frozen_thresholds(decision: dict[str, Any], output: Path) -> dict[str, float]:
+    thresholds = decision.get("thresholds")
+    chosen = decision.get("selected")
+    if chosen not in ("logistic", "torch") or type(decision.get("eligible")) is not bool:
+        raise ValueError("Invalid frozen selection")
+    if not isinstance(thresholds, dict):
+        raise ValueError("Missing or invalid frozen thresholds")
+    threshold_map = cast(dict[str, object], thresholds)
+    result: dict[str, float] = {}
+    for name in ("logistic", "torch"):
+        threshold = threshold_map.get(name)
+        if (
+            not isinstance(threshold, (int, float))
+            or isinstance(threshold, bool)
+            or not 0 <= threshold <= 1
+            or not math.isfinite(threshold)
+        ):
+            raise ValueError(f"Missing or invalid frozen threshold for {name}")
+        result[name] = float(threshold)
+    validation = decision.get("validation")
+    for name, threshold in result.items():
+        if not isinstance(validation, dict):
+            raise ValueError("Missing frozen validation")
+        candidate = cast(dict[str, object], validation).get(name)
+        if (
+            not isinstance(candidate, dict)
+            or cast(dict[str, object], candidate).get("threshold") != threshold
+        ):
+            raise ValueError(f"Threshold for {name} differs from frozen validation")
+    bundle_dir = output / "bundle"
+    if decision["eligible"]:
+        raw_files = decision.get("files")
+        if not isinstance(raw_files, dict):
+            raise ValueError("Invalid frozen candidate file map")
+        candidate_files = cast(dict[str, object], raw_files)
+        source, destination = (
+            ("logistic.joblib", "model.joblib")
+            if chosen == "logistic"
+            else ("torch.pt", "model.pt")
+        )
+        preprocessor_digest = candidate_files.get("preprocessor.joblib")
+        model_digest = candidate_files.get(source)
+        if not isinstance(preprocessor_digest, str) or not isinstance(model_digest, str):
+            raise ValueError("Invalid frozen candidate file map")
+        expected_bundle_files = {
+            "preprocessor.joblib": preprocessor_digest,
+            destination: model_digest,
+        }
+        metadata = read_json(bundle_dir / "manifest.json")
+        version = metadata.pop("version", None)
+        if (
+            version != identity(metadata)
+            or metadata.get("data_identity") != decision.get("data_identity")
+            or metadata.get("kind") != chosen
+            or metadata.get("threshold") != result[chosen]
+            or metadata.get("validation") != validation
+            or metadata.get("files") != expected_bundle_files
+        ):
+            raise ValueError("Serving bundle differs from frozen selection or threshold")
+        verify_files(bundle_dir, expected_bundle_files)
+    elif bundle_dir.exists():
+        raise ValueError("Unexpected serving bundle for an ineligible decision")
+    return result
+
+
 def evaluate_experiment(data_dir: Path, output: Path, report_dir: Path) -> dict[str, object]:
     if report_dir.exists():
         raise ValueError("Refusing to overwrite evaluation evidence")
     decision = read_json(output / "decision.json")
+    thresholds = frozen_thresholds(decision, output)
     observations, parts, _, manifest = read_data(data_dir)
     if decision["data_identity"] != identity(manifest):
         raise ValueError("Evaluation dataset differs from frozen training lineage")
@@ -291,7 +358,7 @@ def evaluate_experiment(data_dir: Path, output: Path, report_dir: Path) -> dict[
     }
     candidates: dict[str, dict[str, object]] = {}
     for name, p in scores.items():
-        threshold = float(decision["thresholds"].get(name, 0.5))
+        threshold = thresholds.get(name, 0.5)
         candidates[name] = {
             "at_0_5": metrics(y, p),
             "at_selected_threshold": metrics(y, p, threshold),
@@ -344,7 +411,7 @@ def evaluate_experiment(data_dir: Path, output: Path, report_dir: Path) -> dict[
         "prevalence_by_currency": prevalence,
         "partition_support": partition_support,
         "global_prevalence": sum(r.label for r in observations) / len(observations),
-        "environment": decision["environment"],
+        "environment": {"training": decision["environment"], "evaluation": environment()},
         "training_seconds": decision["training_seconds"],
         "limitations": (
             "Synthetic iid risk only. No real fraud efficacy; generator reference is never served."

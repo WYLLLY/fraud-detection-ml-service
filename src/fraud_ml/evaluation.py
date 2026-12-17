@@ -109,6 +109,7 @@ def metrics(
             for name, condition in [
                 ("precision", precision is None),
                 ("recall", recall is None),
+                ("f1", tp + fp + fn == 0),
                 ("ranking_no_positives", not has_positives),
             ]
             if condition

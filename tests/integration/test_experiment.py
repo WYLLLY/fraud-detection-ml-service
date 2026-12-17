@@ -8,11 +8,13 @@ from typing import cast
 
 import numpy as np
 import pytest
+import torch
 
 from fraud_ml.bundle import load_bundle
 from fraud_ml.experiment import (
     ExperimentConfig,
     evaluate_experiment,
+    frozen_thresholds,
     generate_experiment,
     train_experiment,
 )
@@ -27,7 +29,15 @@ def test_real_training_freeze_evaluation_and_trusted_reload(tmp_path: Path) -> N
     assert "probability" not in (data / "observations.csv").read_text().splitlines()[0]
     train_experiment(data, run)
     frozen = (run / "decision.json").read_bytes()
-    report = evaluate_experiment(data, run, reports)
+    old_threads = torch.get_num_threads()
+    torch.set_num_threads(2)
+    try:
+        report = evaluate_experiment(data, run, reports)
+    finally:
+        torch.set_num_threads(old_threads)
+    environment = cast(dict[str, dict[str, object]], report["environment"])
+    assert environment["training"]["torch_threads"] == old_threads
+    assert environment["evaluation"]["torch_threads"] == 2
     assert isinstance(report["candidates"], dict)
     assert set(cast(dict[str, object], report["candidates"])) == {
         "logistic",
@@ -52,10 +62,26 @@ def test_real_training_freeze_evaluation_and_trusted_reload(tmp_path: Path) -> N
         model.predict(rows), load_bundle(run / "bundle").predict(rows), atol=1e-6
     )
     assert np.isfinite(model.predict(rows)).all()
+    decision_path = run / "decision.json"
+    changed = json.loads(frozen)
+    selected = changed["selected"]
+    changed["thresholds"][selected] = 0.0 if changed["thresholds"][selected] != 0.0 else 1.0
+    decision_path.write_text(json.dumps(changed))
+    with pytest.raises(ValueError, match="differs from"):
+        evaluate_experiment(data, run, tmp_path / "different-threshold")
+    del changed["thresholds"][selected]
+    decision_path.write_text(json.dumps(changed))
+    with pytest.raises(ValueError, match="Missing or invalid frozen threshold"):
+        evaluate_experiment(data, run, tmp_path / "missing-threshold")
+    decision_path.write_bytes(frozen)
     blob = run / "bundle" / "preprocessor.joblib"
     blob.write_bytes(blob.read_bytes() + b"corrupt")
     with pytest.raises(ValueError, match="integrity"):
         load_bundle(run / "bundle")
+    invalid_report = tmp_path / "corrupted-bundle"
+    with pytest.raises(ValueError, match="integrity"):
+        evaluate_experiment(data, run, invalid_report)
+    assert not invalid_report.exists()
 
 
 @pytest.mark.integration
@@ -130,3 +156,26 @@ def test_export_must_match_in_memory_torch_candidate(
     monkeypatch.setattr(torch, "load", wrong_checkpoint)
     with pytest.raises(ValueError, match="parity"):
         train_experiment(data, tmp_path / "run")
+
+
+def test_nonselected_threshold_matches_frozen_validation(tmp_path: Path) -> None:
+    decision = {
+        "selected": "logistic",
+        "eligible": False,
+        "thresholds": {"logistic": 0.1, "torch": 0.99},
+        "validation": {"logistic": {"threshold": 0.1}, "torch": {"threshold": 0.2}},
+    }
+    with pytest.raises(ValueError, match="differs from frozen validation"):
+        frozen_thresholds(decision, tmp_path)
+
+
+def test_ineligible_decision_rejects_an_existing_bundle(tmp_path: Path) -> None:
+    decision = {
+        "selected": "logistic",
+        "eligible": False,
+        "thresholds": {"logistic": 0.1, "torch": 0.2},
+        "validation": {"logistic": {"threshold": 0.1}, "torch": {"threshold": 0.2}},
+    }
+    (tmp_path / "bundle").mkdir()
+    with pytest.raises(ValueError, match="Unexpected serving bundle"):
+        frozen_thresholds(decision, tmp_path)
